@@ -1,0 +1,16 @@
+# Terraform state and secrets – NEVER commit these
+.terraform/
+.terraform.lock.hcl
+terraform.tfstate
+terraform.tfstate.backup
+*.tfvars
+!terraform.tfvars.example
+digest.txt
+*.tfplan
+
+# Crash logs
+crash.log
+crash.*.log
+
+# OS artefacts
+.DS_Store
