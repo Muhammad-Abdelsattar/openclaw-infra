@@ -32,10 +32,10 @@ variable "public_subnet_cidr" {
   default     = "10.0.1.0/24"
 }
 
-variable "private_subnet_cidr" {
-  description = "CIDR for the private subnet (hosts EC2 + EFS mount target)."
-  type        = string
-  default     = "10.0.10.0/24"
+variable "enable_spot" {
+  description = "Enable EC2 Spot Instance for cost efficiency."
+  type        = bool
+  default     = true
 }
 
 variable "instance_type" {

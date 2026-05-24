@@ -43,12 +43,11 @@ locals {
 module "networking" {
   source = "./modules/networking"
 
-  name_prefix         = local.name_prefix
-  vpc_cidr            = var.vpc_cidr
-  availability_zone   = var.availability_zone
-  public_subnet_cidr  = var.public_subnet_cidr
-  private_subnet_cidr = var.private_subnet_cidr
-  aws_region          = var.aws_region
+  name_prefix        = local.name_prefix
+  vpc_cidr           = var.vpc_cidr
+  availability_zone  = var.availability_zone
+  public_subnet_cidr = var.public_subnet_cidr
+  aws_region         = var.aws_region
 }
 
 ###############################################################################
@@ -95,9 +94,9 @@ module "secrets" {
 module "efs" {
   source = "./modules/efs"
 
-  name_prefix       = local.name_prefix
-  private_subnet_id = module.networking.private_subnet_id
-  efs_sg_id         = module.security_groups.efs_sg_id
+  name_prefix      = local.name_prefix
+  public_subnet_id = module.networking.public_subnet_id
+  efs_sg_id        = module.security_groups.efs_sg_id
 }
 
 ###############################################################################
@@ -119,7 +118,7 @@ module "ec2" {
   name_prefix          = local.name_prefix
   ami_id               = var.ami_id
   instance_type        = var.instance_type
-  private_subnet_id    = module.networking.private_subnet_id
+  public_subnet_id     = module.networking.public_subnet_id
   ec2_sg_id            = module.security_groups.ec2_sg_id
   iam_instance_profile = module.iam.instance_profile_name
   efs_id               = module.efs.efs_id
@@ -128,6 +127,7 @@ module "ec2" {
   cloudwatch_log_group = module.cloudwatch.log_group_name
   aws_region           = var.aws_region
   key_name             = var.key_name
+  enable_spot          = var.enable_spot
 }
 
 ###############################################################################

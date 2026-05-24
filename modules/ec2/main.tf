@@ -45,15 +45,27 @@ data "template_file" "user_data" {
 # EC2 Instance
 ###############################################################################
 resource "aws_instance" "openclaw" {
-  ami                    = local.resolved_ami
-  instance_type          = var.instance_type
-  subnet_id              = var.private_subnet_id
-  vpc_security_group_ids = [var.ec2_sg_id]
-  iam_instance_profile   = var.iam_instance_profile
-  key_name               = var.key_name != "" ? var.key_name : null
+  ami                         = local.resolved_ami
+  instance_type               = var.instance_type
+  subnet_id                   = var.public_subnet_id
+  vpc_security_group_ids      = [var.ec2_sg_id]
+  iam_instance_profile        = var.iam_instance_profile
+  key_name                    = var.key_name != "" ? var.key_name : null
+  associate_public_ip_address = true
 
   user_data                   = data.template_file.user_data.rendered
   user_data_replace_on_change = false
+
+  dynamic "instance_market_options" {
+    for_each = var.enable_spot ? [1] : []
+    content {
+      market_type = "spot"
+      spot_options {
+        spot_instance_type             = "persistent"
+        instance_interruption_behavior = "stop"
+      }
+    }
+  }
 
   root_block_device {
     volume_type           = "gp3"

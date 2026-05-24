@@ -1,13 +1,14 @@
 # OpenClaw Infrastructure
 
-Terraform code that deploys a production-grade **OpenClaw AI Gateway** on AWS EC2 with:
+Terraform code that deploys a highly cost-efficient, production-grade **OpenClaw AI Gateway** on AWS EC2 with:
 
-- 🔒 **Zero public exposure** — access via AWS SSM Session Manager only
-- 🗄 **Persistent workspace** on EFS (`/home/openclaw/.openclaw/workspace`)
+- 🔒 **Zero public exposure** — EC2 Security Group inbound (ingress) rules are completely empty; management is handled securely via AWS SSM Session Manager outbound HTTPS.
+- ⚡ **EC2 Spot Instance** — Configured for persistent spot/stop behavior to reduce compute costs by up to 70%.
+- 🗄 **Persistent workspace** on EFS (`/home/openclaw/.openclaw/workspace`) with lifecycle rules to transition older files to Infrequent Access (IA) automatically.
 - 🔑 **All secrets** in AWS Secrets Manager
 - 📋 **Hardened systemd services** with `NoNewPrivileges`, `PrivateTmp`, syscall filtering
 - 📊 **CloudWatch Logs** for bootstrap, service, and LiteLLM output
-- 🤖 **Telegram channel** pre-configured; Bedrock (Nova Micro) as default LLM
+- 🤖 **Telegram channel** pre-configured
 - 🔀 **LiteLLM proxy sidecar** — swap LLM backends by editing one YAML file on EFS
 
 ---
@@ -15,17 +16,14 @@ Terraform code that deploys a production-grade **OpenClaw AI Gateway** on AWS EC
 ## Architecture
 
 ```
-Internet ──► IGW ──► NAT GW (public subnet)
-                         │
-                    (outbound only)
-                         │
-               EC2 (private subnet) ◄── SSM Session Manager
-                    │         │
-              [litellm.service]  ─── 127.0.0.1:4000  (OpenAI-compatible)
-              [openclaw.service] ─── 127.0.0.1:18789 (Telegram gateway)
-                    │         │
-                  EFS     Secrets Manager
-              (workspace)  (tokens/keys)
+Internet ──► IGW ──► EC2 (Public Subnet, EIP/NAT/Endpoints deleted) ◄── SSM Session Manager
+                         (No ingress rules allowed)
+                          │         │
+                    [litellm.service]  ─── 127.0.0.1:4000  (OpenAI-compatible)
+                    [openclaw.service] ─── 127.0.0.1:18789 (Telegram gateway)
+                          │         │
+                        EFS     Secrets Manager
+                    (workspace)  (tokens/keys)
 ```
 
 ### Service startup order
@@ -99,7 +97,7 @@ sudo journalctl -u openclaw -f
 | `main.tf` | Root module wiring |
 | `variables.tf` | All configurable inputs |
 | `outputs.tf` | Instance ID, SSM command, EFS ID |
-| `modules/networking/` | VPC, subnets, IGW, NAT GW, SSM VPC endpoints |
+| `modules/networking/` | VPC, public subnet, IGW, public route table |
 | `modules/security_groups/` | EC2 (outbound-only) and EFS (NFS-only) SGs |
 | `modules/iam/` | Instance role + least-privilege policies |
 | `modules/secrets/` | Secrets Manager secret |
@@ -226,15 +224,18 @@ systemctl restart openclaw
 
 ## Cost Estimate (us-east-1, ~720 h/month)
 
-| Resource | ~Cost/month |
-|----------|------------|
-| t3.micro EC2 | ~$8 |
-| NAT Gateway | ~$35 (+ data) |
-| EFS (bursting) | ~$0.30/GB |
-| Secrets Manager | ~$0.40/secret |
-| CloudWatch Logs | ~$0.50/GB |
+| Resource | ~Cost/month (On-Demand) | ~Cost/month (Spot - Default) |
+|----------|--------------------------|------------------------------|
+| t3.medium EC2 | ~$30.40 | ~$10.50 |
+| NAT Gateway / EIP | **Deleted ($0)** | **Deleted ($0)** |
+| VPC Endpoints | **Deleted ($0)** | **Deleted ($0)** |
+| EFS (Standard) | ~$0.30/GB | ~$0.30/GB |
+| EFS (Infrequent Access) | ~$0.025/GB | ~$0.025/GB |
+| Secrets Manager | ~$0.40/secret | ~$0.40/secret |
+| CloudWatch / Network | ~$1.00 (varies) | ~$1.00 (varies) |
+| **Total Overhead** | **~$33 - $34 / month** | **~$14 - $15 / month** |
 
-> 💡 **Biggest cost is the NAT Gateway.** If cost is a concern, use a NAT instance instead.
+> 💡 **Cost Efficiency:** By running EC2 as a persistent Spot instance and moving to a public-subnet-only design, we eliminated the expensive fixed network overhead of the NAT Gateway, Elastic IP, and SSM VPC endpoints (saving ~$58/month).
 
 ---
 

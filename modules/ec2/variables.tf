@@ -9,7 +9,7 @@ variable "instance_type"        {
   type = string 
   default = "t3.micro" 
 }
-variable "private_subnet_id"    { type = string }
+variable "public_subnet_id"     { type = string }
 variable "ec2_sg_id"            { type = string }
 variable "iam_instance_profile" { type = string }
 variable "efs_id"               { type = string }
@@ -21,3 +21,4 @@ variable "key_name"             {
   type = string 
   default = "" 
 }
+variable "enable_spot"          { type = bool }
