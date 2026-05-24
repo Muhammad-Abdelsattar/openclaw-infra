@@ -1,0 +1,44 @@
+###############################################################################
+# OpenClaw – terraform.tfvars.example
+# Copy to terraform.tfvars and fill in your values.
+# NEVER commit terraform.tfvars to version control.
+###############################################################################
+
+aws_region        = "us-east-1"
+environment       = "prod"
+availability_zone = "us-east-1a"
+
+instance_type = "t3.micro"
+# key_name    = "my-keypair"   # uncomment for emergency SSH
+
+# ── Telegram ─────────────────────────────────────────────────────────────────
+telegram_bot_token = "YOUR_TELEGRAM_BOT_TOKEN_HERE"
+
+# ── Gemini API keys (load-balanced by LiteLLM) ───────────────────────────────
+# Add as many keys as you have. LiteLLM distributes requests across all of them.
+gemini_api_keys = [
+  "AIzaSy_KEY_ONE_HERE",
+  "AIzaSy_KEY_TWO_HERE",
+  "AIzaSy_KEY_THREE_HERE",
+]
+
+# Gemini model passed to the API (the actual model string in litellm_params)
+gemini_model = "gemini/gemini-2.5-flash-preview"
+
+# Alias exposed to OpenClaw (model_name in model_list)
+litellm_model_name = "gemini-flash"
+
+# Router strategy: simple-shuffle | round-robin | least-busy | latency-based-routing
+litellm_routing_strategy = "simple-shuffle"
+
+# LiteLLM master key (sk-...). Leave empty to auto-generate at first boot.
+# If set here it's stored in Secrets Manager; auto-generated key lives on EFS.
+litellm_master_key = ""
+
+# PostgreSQL connection string for spend tracking / virtual keys (optional).
+# Leave empty to run LiteLLM without a database — fine for load balancing only.
+# litellm_database_url = "postgresql://litellm:password@host:5432/litellm"
+litellm_database_url = ""
+
+# ── Observability ─────────────────────────────────────────────────────────────
+log_retention_in_days = 30
