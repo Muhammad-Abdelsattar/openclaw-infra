@@ -1,155 +1,89 @@
 # OpenClaw Infrastructure
 
-Terraform code that deploys a highly cost-efficient, production-grade **OpenClaw AI Gateway** on AWS EC2 with:
+This repository contains Terraform configuration to deploy a secure, cost-effective, production-ready **OpenClaw AI Gateway** on AWS EC2.
 
-- 🔒 **Zero public exposure** — EC2 Security Group inbound (ingress) rules are completely empty; management is handled securely via AWS SSM Session Manager outbound HTTPS.
-- ⚡ **EC2 Spot Instance** — Configured for persistent spot/stop behavior to reduce compute costs by up to 70%.
-- 🗄 **Persistent workspace** on EFS (`/home/openclaw/.openclaw/workspace`) with lifecycle rules to transition older files to Infrequent Access (IA) automatically.
-- 🔑 **All secrets** in AWS Secrets Manager
-- 📋 **Hardened systemd services** with `NoNewPrivileges`, `PrivateTmp`, syscall filtering
-- 📊 **CloudWatch Logs** for bootstrap, service, and LiteLLM output
-- 🤖 **Telegram channel** pre-configured
-- 🔀 **LiteLLM proxy sidecar** — swap LLM backends by editing one YAML file on EFS
+## Key Features
+
+- **Zero Public Exposure** — No inbound security group rules. Safe, secure connection via AWS SSM Session Manager.
+- **Highly Cost-Efficient** — Utilizes an EC2 Spot Instance (saving up to 70%) and a public-subnet-only VPC to avoid expensive NAT Gateway and VPC Endpoint fees (~$15/month total).
+- **Persistent Workspace** — Durable storage via Amazon EFS for configurations, custom skills, and logs that survives EC2 rebuilds.
+- **LiteLLM Sidecar** — Multi-provider load balancing and fallback pre-configured out-of-the-box.
 
 ---
 
 ## Architecture
 
 ```
-Internet ──► IGW ──► EC2 (Public Subnet, EIP/NAT/Endpoints deleted) ◄── SSM Session Manager
-                         (No ingress rules allowed)
-                          │         │
-                    [litellm.service]  ─── 127.0.0.1:4000  (OpenAI-compatible)
-                    [openclaw.service] ─── 127.0.0.1:18789 (Telegram gateway)
-                          │         │
-                        EFS     Secrets Manager
-                    (workspace)  (tokens/keys)
-```
-
-### Service startup order
-
-```
-litellm.service  ──► (health-check passes) ──► openclaw.service
-```
-
-OpenClaw calls LiteLLM's `/v1` endpoint as if it were OpenAI. LiteLLM translates to whatever backend is defined in `litellm_config.yaml` (Bedrock by default).
-
----
-
-## Prerequisites
-
-| Tool | Version |
-|------|---------|
-| Terraform | ≥ 1.6 |
-| AWS CLI | ≥ 2.x |
-| Session Manager Plugin | latest |
-
-Install the Session Manager plugin:
-
-```bash
-# Linux (x86_64)
-curl "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb" -o "session-manager-plugin.deb"
-sudo dpkg -i session-manager-plugin.deb
+Internet ──► IGW ──► EC2 (No ingress allowed) ◄── SSM Session Manager
+                       │          │
+                 [LiteLLM]    [OpenClaw]
+                 (Port 4000)  (Port 18789)
+                       │          │
+                     EFS      Secrets Manager
 ```
 
 ---
 
 ## Quick Start
 
-### 1. Clone and configure
+### 1. Prerequisites
+Ensure you have the following installed and configured:
+- Terraform (>= 1.6)
+- AWS CLI (configured with your credentials)
+- AWS Session Manager Plugin (for secure instance access)
+
+### 2. Configure Environment
+Clone the repository, copy the example variables file, and populate your values (especially your Telegram bot token and user ID):
 
 ```bash
-cd openclaw-infra
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars – fill in your Telegram bot token
 nano terraform.tfvars
 ```
 
-### 2. Deploy
+### 3. Deploy
+Initialize Terraform and apply the configuration to create the infrastructure:
 
 ```bash
 terraform init
-terraform plan
 terraform apply
 ```
 
-### 3. Connect to the instance
+On success, Terraform will output the command to connect to your instance.
+
+### 4. Connect and Verify
+Connect to your secure instance using AWS SSM Session Manager:
 
 ```bash
-# Terraform prints this after apply:
-aws ssm start-session --target <INSTANCE_ID> --region us-east-1
+# Run the command from Terraform outputs:
+aws ssm start-session --target <INSTANCE_ID> --region <REGION>
 ```
 
-### 4. Verify the service
+Once inside, verify that the services are running:
 
 ```bash
-# Inside the SSM session:
+# Check service status
 sudo systemctl status openclaw
+sudo systemctl status litellm
+
+# View real-time logs
 sudo journalctl -u openclaw -f
 ```
 
 ---
 
-## Key Files
+## Configuration and Management
 
-| Path | Purpose |
-|------|---------|
-| `main.tf` | Root module wiring |
-| `variables.tf` | All configurable inputs |
-| `outputs.tf` | Instance ID, SSM command, EFS ID |
-| `modules/networking/` | VPC, public subnet, IGW, public route table |
-| `modules/security_groups/` | EC2 (outbound-only) and EFS (NFS-only) SGs |
-| `modules/iam/` | Instance role + least-privilege policies |
-| `modules/secrets/` | Secrets Manager secret |
-| `modules/efs/` | EFS file system + mount target |
-| `modules/cloudwatch/` | Log group |
-| `modules/ec2/` | Instance + user-data bootstrap |
-| `modules/ec2/user_data.sh.tpl` | Full bootstrap script |
+Both the OpenClaw configuration and LiteLLM configurations live on the persistent EFS mount. Any changes you make will survive EC2 instance reboots and replacements.
 
----
-
-## Skills
-
-Skills are folders under the EFS workspace:
-
-```
-/home/openclaw/.openclaw/workspace/skills/
-└── my-skill/
-    └── SKILL.md
-```
-
-Access the skills directory via SSM:
+### Changing the LLM Backend (LiteLLM)
+To swap out models or providers, connect via SSM, edit the config, and restart the services:
 
 ```bash
-aws ssm start-session --target <INSTANCE_ID>
-# then:
-sudo ls /home/openclaw/.openclaw/workspace/skills/
-```
-
----
-
-## Updating the Config
-
-1. Connect via SSM
-2. Edit the config: `sudo nano /home/openclaw/.openclaw/openclaw.json`
-3. Restart: `sudo systemctl restart openclaw`
-
-> ⚠️ The config file is on EFS — changes survive instance reboots.
-
----
-
-## Changing the LLM Backend
-
-The LiteLLM config lives on EFS and survives instance reboots/replacements:
-
-```bash
-# Connect via SSM, then:
 sudo nano /home/openclaw/.openclaw/workspace/litellm/litellm_config.yaml
 sudo systemctl restart litellm openclaw
 ```
 
-Example: switch to Claude 3.5 Sonnet on Bedrock:
-
+**Example (Claude 3.5 Sonnet on Bedrock):**
 ```yaml
 model_list:
   - model_name: default
@@ -158,8 +92,7 @@ model_list:
       aws_region_name: "us-east-1"
 ```
 
-Example: switch to OpenAI GPT-4o (add the API key to Secrets Manager first):
-
+**Example (OpenAI GPT-4o):**
 ```yaml
 model_list:
   - model_name: default
@@ -168,81 +101,29 @@ model_list:
       api_key: "sk-..."
 ```
 
-No Terraform re-apply needed — just edit the YAML and restart the service.
-
-## Useful Service Commands
-
+### Adding Custom Skills
+Place your custom skills in the EFS workspace directory:
 ```bash
-# LiteLLM
-sudo systemctl status litellm
-sudo journalctl -u litellm -f
+/home/openclaw/.openclaw/workspace/skills/<your-skill-name>/SKILL.md
+```
 
-# OpenClaw
-sudo systemctl status openclaw
-sudo journalctl -u openclaw -f
+### Restarting Services
+```bash
+# Restart LiteLLM (LLM Router)
+sudo systemctl restart litellm
 
-# Test LiteLLM directly (from inside SSM)
-curl http://127.0.0.1:4000/health/readiness
+# Restart OpenClaw (Telegram Gateway)
+sudo systemctl restart openclaw
 ```
 
 ---
 
-## Rotating Secrets
+## Tear Down
 
-1. Update the secret in Secrets Manager (AWS Console or CLI)
-2. SSH/SSM into the instance
-3. Re-run the secret retrieval and restart:
-
-```bash
-# Quick rotation helper (run as root inside SSM):
-SECRET=$(aws secretsmanager get-secret-value \
-  --secret-id "$(grep secret_arn /etc/openclaw-bootstrap.env | cut -d= -f2)" \
-  --query SecretString --output text)
-echo "$SECRET" | jq -r '{
-  channels: {telegram: {enabled: true, botToken: .TELEGRAM_BOT_TOKEN}},
-  llm: {provider: .LLM_PROVIDER, model: .LLM_MODEL}
-}' > /home/openclaw/.openclaw/openclaw.json
-chown openclaw:openclaw /home/openclaw/.openclaw/openclaw.json
-chmod 600 /home/openclaw/.openclaw/openclaw.json
-systemctl restart openclaw
-```
-
----
-
-## Terraform Outputs
-
-| Output | Description |
-|--------|-------------|
-| `ec2_instance_id` | EC2 instance ID |
-| `ssm_session_command` | Full `aws ssm start-session` command |
-| `efs_id` | EFS file system ID |
-| `efs_dns_name` | EFS DNS name |
-| `secret_arn` | Secrets Manager ARN |
-| `cloudwatch_log_group` | Log group name |
-
----
-
-## Cost Estimate (us-east-1, ~720 h/month)
-
-| Resource | ~Cost/month (On-Demand) | ~Cost/month (Spot - Default) |
-|----------|--------------------------|------------------------------|
-| t3.medium EC2 | ~$30.40 | ~$10.50 |
-| NAT Gateway / EIP | **Deleted ($0)** | **Deleted ($0)** |
-| VPC Endpoints | **Deleted ($0)** | **Deleted ($0)** |
-| EFS (Standard) | ~$0.30/GB | ~$0.30/GB |
-| EFS (Infrequent Access) | ~$0.025/GB | ~$0.025/GB |
-| Secrets Manager | ~$0.40/secret | ~$0.40/secret |
-| CloudWatch / Network | ~$1.00 (varies) | ~$1.00 (varies) |
-| **Total Overhead** | **~$33 - $34 / month** | **~$14 - $15 / month** |
-
-> 💡 **Cost Efficiency:** By running EC2 as a persistent Spot instance and moving to a public-subnet-only design, we eliminated the expensive fixed network overhead of the NAT Gateway, Elastic IP, and SSM VPC endpoints (saving ~$58/month).
-
----
-
-## Destroying
+To delete all deployed resources:
 
 ```bash
 terraform destroy
 ```
 
-> ⚠️ The EFS file system will be **deleted**. Back up your workspace first.
+Warning: This will delete the EFS file system and all persistent data. Back up your workspace before running this command if you want to keep your data.
